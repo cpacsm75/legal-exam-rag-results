@@ -67,3 +67,10 @@ python3 -u eval_tool_clean.py
 | 결과 | ✗ | ✓ | ✗ | ✓ | ✗ | ✓ | ✓ | ✗ | ✓ |
 
 이번 회차 5/9 → **누적 32/36 = 88.9%** (상법 36·38~40 제외). 남은 오답: 문2(ㄹ 지문 변동)·문13(재판정 ? → None)·문21·문31.
+
+
+## 스크립트 변형 (둘 다 보존)
+
+- `scripts/eval_tool_clean_A_original.py` — 제미니 패치 전 원본 하네스 (A안)
+- `scripts/eval_tool_gemini_B_patched.py` — 제미니 패치 적용본 (B안: len(cand)==0 재판정, AMBIG·COMBO 툴 유지, COMBO-MATCH, 전합 변경 판례 우선)
+- 공통: 2+1 조기확정 투표, 부모문맥 1,500자, 지문에 '제○조' 인용 시 law_search 조회
