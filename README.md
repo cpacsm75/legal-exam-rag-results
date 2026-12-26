@@ -44,3 +44,15 @@ EVAL_BASE=http://100.115.25.41:8080/v1/chat/completions \
 EVAL_MODEL="Mistral-5-Nano-Preview MXFP4" EVAL_KEY=local EVAL_LO=1 EVAL_HI=37 \
 python3 -u eval_tool_clean.py
 ```
+
+
+## OCR 모델 비교 (판례집 30쪽, 120dpi, CUDA, GT 1,050자)
+
+| 모델 | 유사도 | 글자수 | 시간/쪽 | 비고 |
+|---|---|---|---|---|
+| Qwen3-VL-8B Q8_0 | **0.9725** | 1,023 | **13~17초** | **채택** (오식 1건) |
+| Qwen3-VL-8B Q4_K_M | 0.9725 | 1,023 | 34.7초 | |
+| Qwen3VL-30B-A3B Q3_K_M | 0.9802 | 1,023 | 60~100초 | 품질 0.5%p↑, 4~6배 느림 |
+| VARCO-VISION-2.0-1.7B-OCR | 0.535(부분) | 404 | 150초 | 좌표 출력 때문에 토큰 소진, 페이지 40%만 |
+
+결론: 상법 교재 OCR은 **Qwen3-VL-8B-Instruct Q8_0** (포토 8013, --mmproj mmproj-Q8_0, -c 8192)로 진행. 120dpi 렌더가 중요(200dpi에선 이미지 토큰이 컨텍스트를 먹어 30토큰에서 잘림). 오식은 추후 교정 대상.
