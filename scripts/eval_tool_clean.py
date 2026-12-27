@@ -74,8 +74,11 @@ def law_search(q):
 
 
 def chat(msgs, tc="auto"):
-    body = {"model": M, "messages": msgs, "temperature": 0, "max_tokens": 1400,
+    body = {"model": M, "messages": msgs, "temperature": 0, "max_tokens": int(os.environ.get("EVAL_MAXTOK", "1400")),
             "tools": TOOL + LAW, "tool_choice": tc}
+    if tc != "auto":
+        body.pop("tools", None)
+        body.pop("tool_choice", None)
     hdr = {"Content-Type": "application/json", "Authorization": "Bearer " + KEY,
            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
            "x-opencode-session": "hermes-answer-0001"}
@@ -83,8 +86,14 @@ def chat(msgs, tc="auto"):
     return json.loads(OP.open(r, timeout=180).read())["choices"][0]["message"]
 
 
+LAWFORCE = {"txt": ""}
+LAWRE = re.compile(r"제\s*\d+\s*조")
+
+
 def ask_stmt(stmt, stem=""):
     q = stmt if not stem else "(문항 발문: " + stem + ") 지문: " + stmt
+    if LAWFORCE.get("txt"):
+        q = q + chr(10)*2 + "[법제처 조문조회 결과]" + chr(10) + LAWFORCE["txt"][:1500]
     msgs = [{"role": "system", "content": SYS}, {"role": "user", "content": q}]
     for _ in range(3):
         m = chat(msgs)
@@ -119,6 +128,46 @@ def ask_stmt(stmt, stem=""):
     return {}
 
 
+def ask_choice(q, cand, n, tag):
+    msgs = [{"role": "system", "content": SYS}, {"role": "user", "content": q}]
+    m = {}
+    for _ in range(3):
+        m = chat(msgs)
+        tcs = m.get("tool_calls") or []
+        if tcs:
+            msgs.append({"role": "assistant", "content": m.get("content") or "", "tool_calls": tcs})
+            for tc in tcs:
+                try:
+                    qq = json.loads(tc["function"]["arguments"]).get("query", "")
+                except Exception:
+                    qq = ""
+                content = law_search(qq) if tc["function"]["name"] == "law_search" else search(qq)
+                msgs.append({"role": "tool", "tool_call_id": tc["id"], "content": content})
+            continue
+        break
+    txt = m.get("content") or ""
+    pick = None
+    mp = re.search(r"선택\s*[:：]\s*([①②③④⑤])", txt)
+    if mp and mp.group(1) in cand:
+        pick = mp.group(1)
+    if not pick:
+        hits = [k for k in cand if k in txt]
+        if len(hits) == 1:
+            pick = hits[0]
+    print(tag + "-RAW", n, txt[:150].replace(chr(10), " "), flush=True)
+    if not pick:
+        m2 = chat([{"role": "system", "content": "너는 객관식 정답 고르기만 한다."}, {"role": "user", "content": q + chr(10) + "정답 기호 하나만 출력하라. 다른 말 금지. 후보: " + " ".join(cand)}], tc="none")
+        t2b = m2.get("content") or ""
+        hits = [k for k in cand if k in t2b]
+        if len(hits) == 1:
+            pick = hits[0]
+        print(tag + "-FALLBACK", n, t2b[:60].replace(chr(10), " "), pick, flush=True)
+    if not pick:
+        pick = cand[0]
+        print(tag + "-DEFAULT", n, pick, flush=True)
+    return pick
+
+
 def main():
     data = json.load(open("D:/rag-db/_exam_12_clean.json", encoding="utf-8"))
     ok = tot = 0
@@ -131,6 +180,13 @@ def main():
             lab = st.get("label", "?"); text = (st.get("text") or "").strip()
             if len(text) < 10:
                 continue
+            LAWFORCE["txt"] = ""
+            if LAWRE.search(text):
+                try:
+                    LAWFORCE["txt"] = law_search(text[:140])
+                except Exception:
+                    LAWFORCE["txt"] = ""
+                print("LAWFORCE", n, lab, len(LAWFORCE["txt"]), flush=True)
             exp = X.EXPECT.get(str(n), {}).get(lab, "?")
             votes = []
             for _v in range(2):
@@ -168,15 +224,9 @@ def main():
                 cand = [k for k, v in oxd.items() if v == key]
                 print("AMBIG-REJUDGE", n, cand, oxd, flush=True)
             if len(cand) > 1:
-                lst = " / ".join(k + " " + next((s["text"][:140] for s in d["statements"] if s.get("label") == k), "") for k in cand)
-                q2 = "(문항 발문: " + d.get("stem", "") + ") 이 문항은 [" + key + "] 지문이 정확히 1개뿐이다. 후보: " + lst + " → 이 중 정확히 하나만 [" + key + "], 나머지는 반대다. 어느 후보인가? 첫 줄에 선택: <기호> 형식으로만 답하라."
-                m2 = chat([{"role": "system", "content": SYS}, {"role": "user", "content": q2}], tc="none")
-                t2 = m2.get("content") or ""
-                pick = None
-                hits = [k for k in cand if k in t2]
-                if len(hits) == 1:
-                    pick = hits[0]
-                print("AMBIG-RAW", n, (t2 or "")[:150].replace(chr(10), " "), flush=True)
+                lst = " / ".join(k + " " + next((s["text"][:140] for s in d["statements"] if s["label"] == k), "") for k in cand)
+                q2 = "(문항 발문: " + d.get("stem", "") + ") 이 문항은 [" + key + "] 지문이 정확히 1개뿐이다. 후보: " + lst + " → 이 중 정확히 하나만 [" + key + "], 나머지는 반대다. search 도구로 확인하고 첫 줄에 선택: <기호> 형식으로만 답하라."
+                pick = ask_choice(q2, cand, n, "AMBIG")
                 if pick:
                     for k in cand:
                         oxd[k] = key if k == pick else ("O" if key == "X" else "X")
@@ -184,10 +234,9 @@ def main():
         if typ in ("combo", "combo_ox"):
             ops = d.get("options", [])
             otxt = " / ".join((("①②③④⑤"[k] if k < 5 else "?") if isinstance(k, int) else str(k)) + " " + (o.get("text") or "")[:60] for k, o in enumerate(ops))
-            q3 = "(문항 발문: " + d.get("stem", "") + ") 지문 판정: " + str(oxd) + " / 보기: " + otxt + " → 이 중 정답 보기 하나만 고르라. 첫 줄에 선택: <기호> 형식으로만 답하라."
-            m3 = chat([{"role": "system", "content": SYS}, {"role": "user", "content": q3}], tc="none")
-            t3 = m3.get("content") or ""
-            print("COMBO-FORCED", n, t3[:120].replace(chr(10), " "), flush=True)
+            q3 = "(문항 발문: " + d.get("stem", "") + ") 지문 판정: " + str(oxd) + " / 보기: " + otxt + " → 이 중 정답 보기 하나만 고르라. search 도구로 확인하고 첫 줄에 선택: <기호> 형식으로만 답하라."
+            pick3 = ask_choice(q3, list("①②③④⑤")[:len(ops)] or ["①"], n, "COMBO")
+            print("COMBO-FORCED", n, "선택: " + pick3, flush=True)
         print("FINAL", n, oxd, flush=True)
         print(f"=== 문{n} {ok}/{tot}", flush=True)
     print("ANSWER ACCURACY", ok, "/", tot, flush=True)
