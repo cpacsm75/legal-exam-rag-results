@@ -254,6 +254,7 @@ def main():
                 votes.append(rv)
                 oxs = [(v.get("ox") or "?").upper()[:1] for v in votes]
             maj = max(set(oxs), key=oxs.count)
+            print("VOTES", n, lab2, "/".join(oxs), ("SPLIT" if len(set(oxs)) > 1 else ""), flush=True)
             rv = next((v for v in votes if (v.get("ox") or "?").upper()[:1] == maj), votes[0])
             return lab2, text, rv
 
