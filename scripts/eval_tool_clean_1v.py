@@ -25,8 +25,9 @@ KLM = "https://www.law.go.kr/lawmcp"
 
 
 def _search_raw(q, k=4):
-    r = urllib.request.Request("http://127.0.0.1:8030/search",
-        data=json.dumps({"query": q, "top_k": k, "collections": ["textbooks_v5"], "graph": False}).encode(),
+    r = urllib.request.Request(os.environ.get("SEARCH_URL", "http://127.0.0.1:8031/search"),
+        data=json.dumps({"query": q, "top_k": k, "collections": ["textbooks_v5"], "graph": False,
+                         "expand": False, "llm_rerank": False}).encode(),
         headers={"Content-Type": "application/json"}, method="POST")
     return json.loads(OP.open(r, timeout=120).read()).get("hits", [])
 
@@ -221,7 +222,7 @@ def ask_choice(q, cand, n, tag):
 
 
 def main():
-    data = json.load(open("D:/rag-db/_exam_12_clean.json", encoding="utf-8"))
+    data = json.load(open(os.environ.get("EVAL_DATA", "D:/rag-db/_exam_12_clean.json"), encoding="utf-8"))
     ok = tot = 0
     nums = [int(x) for x in os.environ["EVAL_LIST"].split(",")] if os.environ.get("EVAL_LIST") else list(range(LO, HI + 1))
     for n in nums:
@@ -279,15 +280,45 @@ def main():
         if typ in ("one_false", "one_true"):
             key = "X" if typ == "one_false" else "O"
             cand = [k for k, v in oxd.items() if v == key]
+            if not cand:
+                # 후보 0개: 지문별 추가 2표 다수결로 재판정
+                print("NOCAND", n, oxd, flush=True)
+                _new = {}
+                for st2 in d["statements"]:
+                    lb = st2.get("label")
+                    vs = [oxd.get(lb)]
+                    for _v in range(2):
+                        rj2 = ask_stmt((st2.get("text") or "").strip(), stem, "")
+                        vs.append((rj2.get("ox") or "?").upper()[:1])
+                    _new[lb] = max(set(vs), key=vs.count)
+                oxd.update(_new)
+                cand = [k for k, v in oxd.items() if v == key]
+                print("NOCAND-MAJ", n, oxd, cand, flush=True)
+            if not cand:
+                labs = [s2.get("label") for s2 in d["statements"]]
+                qf = "(문항 발문: " + stem + ") 지문별 O/X 판정: " + str(oxd) + " → 이 문항은 [" + key + "] 지문이 정확히 1개뿐이다. 후보: " + " / ".join(
+                    str(x) + " " + next(((s2.get("text") or "")[:120] for s2 in d["statements"] if s2.get("label") == x), "") for x in labs
+                ) + " → 이 중 정확히 하나만 [" + key + "]로 판정해라. 첫 줄에 선택: <기호> 형식으로만 답하라."
+                pf = ask_choice(qf, labs, n, "NOCAND")
+                if pf:
+                    for k in labs:
+                        oxd[k] = key if k == pf else ("O" if key == "X" else "X")
+                print("NOCAND-FORCED", n, pf, oxd, flush=True)
             if len(cand) > 1:
                 for k in cand:
                     st = next((s2 for s2 in d["statements"] if s2.get("label") == k), None)
                     if not st:
                         continue
-                    rj = ask_stmt(st["text"], d.get("stem", "") + " [모호 재판정: 이 문항은 " + key + " 지문이 정확히 1개다. 교재에 뿐만 아니라·적극적으로·경우에는 같은 확장·강화 문장이 있으면 그 문장을 우선해 이 지문이 O인지 X인지 다시 확정하라]")
-                    vj = (rj.get("ox") or "?").upper()[:1]
-                    if vj in ("O", "X"):
-                        oxd[k] = vj
+                    # 애매한 후보: 추가 2표(총 3표) 다수결
+                    votes = []
+                    for _v in range(3):
+                        rj = ask_stmt(st["text"], d.get("stem", "") + " [모호 재판정: 이 문항은 " + key + " 지문이 정확히 1개다. 교재에 뿐만 아니라·적극적으로·경우에는 같은 확장·강화 문장이 있으면 그 문장을 우선해 이 지문이 O인지 X인지 다시 확정하라]")
+                        votes.append((rj.get("ox") or "?").upper()[:1])
+                    if votes:
+                        maj = max(set(votes), key=votes.count)
+                        if maj in ("O", "X"):
+                            oxd[k] = maj
+                    print("AMBIG-VOTE", n, k, "/".join(votes), "->", oxd.get(k), flush=True)
                 cand = [k for k, v in oxd.items() if v == key]
                 print("AMBIG-REJUDGE", n, cand, oxd, flush=True)
             if len(cand) > 1:
@@ -300,10 +331,23 @@ def main():
                 print("AMBIG-FORCED", n, pick, oxd, flush=True)
         if typ in ("combo", "combo_ox"):
             ops = d.get("options", [])
+            neg = typ == "combo" and bool(re.search(r"옳지\s*않|옳지\s*아니", d.get("stem", "")))
             otxt = " / ".join((("①②③④⑤"[k] if k < 5 else "?") if isinstance(k, int) else str(k)) + " " + (o.get("text") or "")[:60] for k, o in enumerate(ops))
-            q3 = "(문항 발문: " + d.get("stem", "") + ") 지문 판정: " + str(oxd) + " / 보기: " + otxt + " → 이 중 정답 보기 하나만 고르라. search 도구로 확인하고 첫 줄에 선택: <기호> 형식으로만 답하라."
-            pick3 = ask_choice(q3, list("①②③④⑤")[:len(ops)] or ["①"], n, "COMBO")
-            print("COMBO-FORCED", n, "선택: " + pick3, flush=True)
+            hit3 = None
+            if neg:
+                tl = {k for k, v in oxd.items() if v == "X"}
+                for k, o in enumerate(ops):
+                    oset = set(re.findall(r"[ㄱㄴㄷㄹㅁㅂ]", o.get("text") or ""))
+                    if oset == tl and tl:
+                        hit3 = "①②③④⑤"[k]
+                        break
+                if hit3:
+                    print("COMBO-MATCH", n, sorted(tl), "->", hit3, flush=True)
+            if not hit3:
+                suf = " (이 문항은 '옳지 않은 것'을 고른다: 판정이 X인 지문의 조합이 정답)" if neg else ""
+                q3 = "(문항 발문: " + d.get("stem", "") + ") 지문 판정: " + str(oxd) + " / 보기: " + otxt + suf + " → 이 중 정답 보기 하나만 고르라. search 도구로 확인하고 첫 줄에 선택: <기호> 형식으로만 답하라."
+                hit3 = ask_choice(q3, list("①②③④⑤")[:len(ops)] or ["①"], n, "COMBO")
+            print("COMBO-FORCED", n, "선택: " + hit3, flush=True)
         print("FINAL", n, oxd, flush=True)
         print(f"=== 문{n} {ok}/{tot}", flush=True)
     print("ANSWER ACCURACY", ok, "/", tot, flush=True)

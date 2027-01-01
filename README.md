@@ -233,3 +233,15 @@ python3 -u eval_tool_clean.py
 - 2+1 대비(같은 2,500자): 1~14 12/14 → 13/14, 문당 3분 → 1.75분
 - 상세 문서: GEMMA4_1V_20261228.md / 로그: logs/eval_gemma4_1v_15_37.log, logs/eval_gemma4_1vm_1_14.log
 - 폐기 실험: v2(판례+rerank≥4.0 필터) 22문항에서 역전 악화, 1,500자 창 속도 개선 없음, lbox KURE 재색인 검색품질 미달
+
+
+## Agnes-3.1-Pro — 1표 하네스 전체 36문항: 31/36 (86.1%) — 1회차 2위, 최속
+
+- 모델 `agnes-3.1-pro` (basalt 100.115.25.41:8080, RTX 5090 32GB, n_ctx 262,144, reasoning 기본 medium) / 하네스 **1표** / 2,500자 창 / 36문항(1~35,37)
+- 결과 **31/36 (86.1%)**, 오답 **10·13·17·21·31**, 총 **56분 40초** (문당 1.57분 — 1회차 최속, Gemma 1표 1.75분/문보다 빠름)
+- 구간: 1~10 9/10 (14분50초) / 11~37 22/26 (41분50초)
+- 특징: 문26(과거 전 모델 pick None)·문33(AMBIG 재판정 회복) 적중. 오답 — 문10(AMBIG-RAW 빈 응답 → FALLBACK ③), 문13(전 모델 공통), 문17(전부 O → pick None), 문21(ㄴ O 오판), 문31(LAWFORCE ① 발동 후 ③ 선택)
+- 1회차 비교: Gemma 4 31B 32/36 (88.9%) > Agnes 31/36 = Glimmer MXFP8 31/36 > STQ350 28 = Mistral 1,500 28 > Mistral 2,500 27
+- 하네스 `scripts/eval_tool_clean_1v_agnes.py` = 12/29 기준선 312줄 사본 + 검색 요청 `expand:false, llm_rerank:false` (NOCAND 미포함). `scripts/eval_tool_clean_1v.py`는 이후 NOCAND 패치 355줄판으로 교체(백업 `eval_tool_clean_1v_noNOCAND_backup.py`)
+- 채점: `scripts/score_agnes.py` (스크립트 자체 `ANSWER ACCURACY`는 EXPECT 없는 11~37 구간에서 0/120으로 찍힘 — 문항 채점은 정답표 비교)
+- 상세 문서: AGNES3_1P_1V_20270101.md / 비교표: COMPARE_agnes_vs_gemma_glimmer_mistral.md / 로그: logs/eval_agnes_1v_1_10.log, logs/eval_agnes_1v_11_37.log
