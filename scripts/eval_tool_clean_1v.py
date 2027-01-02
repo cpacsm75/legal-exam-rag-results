@@ -11,6 +11,7 @@ import llm_answer_ctx2 as X  # noqa: E402
 SYS = ("너는 변호사시험 법률 판정자다. 반드시 search 도구로 교재(민법 교재)를 검색해 근거 단락을 확보한 뒤 판단하라.\n"
        "판단 규칙: (1) 교재의 원칙 문장과 예외·단서 문장을 대조하고 (2) 지문에 수치·한도·기간이 있으면 교재 문장과 대조하라.\n"
        "근거가 없으면 판정을 ?로 하라.  지문에 법령 조문(예: '제○조 제○항', '민법 제○조')이 인용되어 있으면 law_search(법제처)로 그 조문을 조회해 현존 여부와 내용을 확인한 뒤 판정하라.  교재에 '뿐만 아니라·적극적으로·경우에는' 같은 확장·강화 문장이 있으면 그 문장이 결론을 지배한다. 검색은 최대 2회만 하고 그 후 반드시 판정을 써라. '옳지 않은 것' 유형은 옳지 않은 지문이 반드시 1개다 — X가 0개 또는 2개 이상이면 가장 의심스러운 지문을 다시 검토해 1개로 확정하라.\n"
+       "(3) 판례·학설을 인용할 때는 검색 문맥에 나온 결론 방향(된다/안 된다, 포함된다/않는다)을 그대로 대조하라. 문맥에 없는 판례 번호·판시 내용을 지어내지 말고, 문맥이 없으면 지문 문언만으로 판단하라. '유추적용된다/않는다'·'포함된다/않는다'처럼 부정어가 붙은 결론은 지문의 부정어와 판례 결론의 부정어를 각각 따로 읽어 방향이 같은지 확인하라.\n"
        "최종 응답은 JSON을 쓰지 말고 첫 줄에 '판정: O' 또는 '판정: X' 또는 '판정: ?', 다음 줄 '이유: 한 줄', 다음 줄 '인용: 문장' 형식으로만 써라.")
 TOOL = [{"type": "function", "function": {"name": "search",
          "description": "한국어 법학 교재를 하이브리드 검색한다 (키워드+임베딩)",
@@ -20,13 +21,14 @@ LAW = [{"type": "function", "function": {"name": "law_search",
         "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}}}]
 OXX = re.compile(r"판정\s*[:：]\s*([OX?])", re.I)
 WHY = re.compile(r"이유\s*[:：]\s*([^\n]+)")
+CITE = re.compile(r"인용\s*[:：]\s*([^\n]+)")
 JS = re.compile(r"\{[^{}]*\}", re.S)
 KLM = "https://www.law.go.kr/lawmcp"
 
 
 def _search_raw(q, k=4):
     r = urllib.request.Request(os.environ.get("SEARCH_URL", "http://127.0.0.1:8031/search"),
-        data=json.dumps({"query": q, "top_k": k, "collections": ["textbooks_v5"], "graph": False,
+        data=json.dumps({"query": q, "top_k": k, "collections": [c.strip() for c in os.environ.get("EVAL_COLLS", "textbooks_v5").split(",") if c.strip()], "graph": False,
                          "expand": False, "llm_rerank": False}).encode(),
         headers={"Content-Type": "application/json"}, method="POST")
     return json.loads(OP.open(r, timeout=120).read()).get("hits", [])
@@ -126,7 +128,9 @@ def law_search(q):
 def chat(msgs, tc="auto"):
     body = {"model": M, "messages": msgs, "temperature": 0, "max_tokens": int(os.environ.get("EVAL_MAXTOK", "1400")),
             "tools": TOOL + LAW, "tool_choice": tc}
-    if os.environ.get("EVAL_NOREASON") == "1":
+    if os.environ.get("EVAL_REASONING"):
+        body["reasoning_effort"] = os.environ["EVAL_REASONING"]
+    elif os.environ.get("EVAL_NOREASON") == "1":
         body["reasoning_effort"] = "none"
     if tc != "auto":
         body.pop("tools", None)
@@ -148,6 +152,17 @@ def ask_stmt(stmt, stem="", lawtxt=None):
     if _lt:
         q = q + chr(10)*2 + "[법제처 조문조회 결과]" + chr(10) + _lt[:1500]
     msgs = [{"role": "system", "content": SYS}, {"role": "user", "content": q}]
+    _ctx_parts: list[str] = []
+
+    def _mk(txt):
+        mm = OXX.search(txt)
+        if not mm:
+            return None
+        w = WHY.search(txt)
+        c = CITE.search(txt)
+        return {"ox": mm.group(1).upper(), "why": w.group(1).strip() if w else "",
+                "cite": c.group(1).strip() if c else "", "ctx": "\n".join(_ctx_parts)}
+
     for _ in range(int(os.environ.get("EVAL_ROUNDS", "3"))):
         m = chat(msgs)
         tcs = m.get("tool_calls") or []
@@ -158,14 +173,15 @@ def ask_stmt(stmt, stem="", lawtxt=None):
                     qq = json.loads(tc["function"]["arguments"]).get("query", stmt[:100])
                 except Exception:
                     qq = stmt[:100]
+                print("TOOL", tc["function"]["name"], str(qq)[:80], flush=True)
                 content = law_search(qq) if tc["function"]["name"] == "law_search" else search(qq)
+                _ctx_parts.append(content)
                 msgs.append({"role": "tool", "tool_call_id": tc["id"], "content": content})
             continue
         txt = m.get("content") or ""
-        mm = OXX.search(txt)
-        if mm:
-            w = WHY.search(txt)
-            return {"ox": mm.group(1).upper(), "why": w.group(1).strip() if w else ""}
+        _r = _mk(txt)
+        if _r:
+            return _r
         for c in reversed(JS.findall(txt)):
             try:
                 return json.loads(c)
@@ -173,12 +189,95 @@ def ask_stmt(stmt, stem="", lawtxt=None):
                 pass
         break
     m = chat(msgs + [{"role": "user", "content": "검색은 충분하다. 지금까지 근거로 최종 판정을 첫 줄에 판정: O 또는 판정: X 형식으로만 답하라."}], tc="none")
-    txt = m.get("content") or ""
-    mm = OXX.search(txt)
-    if mm:
-        w = WHY.search(txt)
-        return {"ox": mm.group(1).upper(), "why": w.group(1).strip() if w else ""}
+    req = _mk(m.get("content") or "")
+    if req:
+        return req
     return {}
+
+
+_ask_stmt_once = ask_stmt
+
+
+def ask_stmt(stmt, stem="", lawtxt=None):
+    """EVAL_VOTE21=1 이면 지문 판정 2+1 자기일관성(2표 일치 확정, 갈리면 3차 다수결)."""
+    if os.environ.get("EVAL_VOTE21") != "1":
+        return _ask_stmt_once(stmt, stem, lawtxt)
+    v1 = _ask_stmt_once(stmt, stem, lawtxt)
+    v2 = _ask_stmt_once(stmt, stem, lawtxt)
+    o1 = (v1.get("ox") or "?").upper()[:1]
+    o2 = (v2.get("ox") or "?").upper()[:1]
+    if o1 == o2:
+        print("VOTE21", "SAME", o1, flush=True)
+        return v1
+    v3 = _ask_stmt_once(stmt, stem, lawtxt)
+    o3 = (v3.get("ox") or "?").upper()[:1]
+    print("VOTE21", "SPLIT", o1 + "/" + o2, "->", o3, flush=True)
+    pick = max([o1, o2, o3], key=[o1, o2, o3].count)
+    for v, o in ((v1, o1), (v3, o3), (v2, o2)):
+        if o == pick:
+            return v
+    return v1
+
+
+_ask_stmt_vote = ask_stmt
+
+_PAT_CASE = re.compile(r"\d{2,4}\s*[다므루누부재허]\s*\d+")
+_QUOTE = re.compile(r"[\"“”'‘’「」『』]([^\"“”'‘’「」『』]{6,})[\"“”'‘’「」『』]")
+
+
+def _law_prec_exists(c):
+    """법제처 MCP search_precedent 로 사건번호 실재성 확인. True/False/None(확인불가)."""
+    try:
+        _rpc("initialize", {"protocolVersion": "2024-11-05", "capabilities": {},
+                            "clientInfo": {"name": "hermes", "version": "1"}}, 1)
+        raw = _rpc("tools/call", {"name": "search_precedent", "arguments": {"case_no": c}}, 7)
+        t = raw.split("data:")[-1].strip() if "data:" in raw else raw
+        m = re.search(r'"총건수"\s*:\s*"?(\d+)', t)
+        if m:
+            return int(m.group(1)) > 0
+    except Exception:
+        return None
+    return None
+
+
+def hallu_check(rv):
+    """인용문은 검색 문맥 substring 대조, 판례번호는 실재성 확인(법제처)."""
+    ctx = rv.get("ctx") or ""
+    blob = (rv.get("why") or "") + " " + (rv.get("cite") or "")
+
+    def _n(s):
+        return re.sub(r"\s+", "", s or "")
+
+    missq = [q for q in _QUOTE.findall(blob) if len(_n(q)) >= 8 and _n(q) not in _n(ctx)]
+    missc = []
+    for c in _PAT_CASE.findall(blob):
+        c = re.sub(r"\s+", "", c)
+        if c in _n(ctx):
+            continue
+        if _law_prec_exists(c) is False:
+            missc.append(c)
+    ok = not missq and not missc
+    note = ""
+    if missq:
+        note += "quote:" + "|".join(x[:30] for x in missq)
+    if missc:
+        note += (" " if note else "") + "case:" + ",".join(missc)
+    return ok, note
+
+
+def ask_stmt(stmt, stem="", lawtxt=None):
+    """EVAL_HALLU=1 이면 판정 근거(인용문·판례번호)를 검증하고 실패 시 1회 재질의한다."""
+    rv = _ask_stmt_vote(stmt, stem, lawtxt)
+    if os.environ.get("EVAL_HALLU") != "1" or not rv:
+        return rv
+    ok, note = hallu_check(rv)
+    if ok:
+        return rv
+    print("HALLU-FLAG", note[:200], flush=True)
+    rv2 = _ask_stmt_once(stmt, stem, lawtxt)
+    ok2, note2 = hallu_check(rv2) if rv2 else (False, "")
+    print("HALLU-REASK", (rv2.get("ox") or "?") if rv2 else "?", "CLEAR" if ok2 else "STILL", note2[:160], flush=True)
+    return rv2 if rv2 else rv
 
 
 def ask_choice(q, cand, n, tag):
@@ -281,19 +380,8 @@ def main():
             key = "X" if typ == "one_false" else "O"
             cand = [k for k, v in oxd.items() if v == key]
             if not cand:
-                # 후보 0개: 지문별 추가 2표 다수결로 재판정
+                # 후보 0개: 간단 규칙 — 추가 2표 다수결(느림) 생략, 강제선택 질문 1회(NOCAND-FORCED)로 해결
                 print("NOCAND", n, oxd, flush=True)
-                _new = {}
-                for st2 in d["statements"]:
-                    lb = st2.get("label")
-                    vs = [oxd.get(lb)]
-                    for _v in range(2):
-                        rj2 = ask_stmt((st2.get("text") or "").strip(), stem, "")
-                        vs.append((rj2.get("ox") or "?").upper()[:1])
-                    _new[lb] = max(set(vs), key=vs.count)
-                oxd.update(_new)
-                cand = [k for k, v in oxd.items() if v == key]
-                print("NOCAND-MAJ", n, oxd, cand, flush=True)
             if not cand:
                 labs = [s2.get("label") for s2 in d["statements"]]
                 qf = "(문항 발문: " + stem + ") 지문별 O/X 판정: " + str(oxd) + " → 이 문항은 [" + key + "] 지문이 정확히 1개뿐이다. 후보: " + " / ".join(
@@ -333,16 +421,52 @@ def main():
             ops = d.get("options", [])
             neg = typ == "combo" and bool(re.search(r"옳지\s*않|옳지\s*아니", d.get("stem", "")))
             otxt = " / ".join((("①②③④⑤"[k] if k < 5 else "?") if isinstance(k, int) else str(k)) + " " + (o.get("text") or "")[:60] for k, o in enumerate(ops))
-            hit3 = None
-            if neg:
-                tl = {k for k, v in oxd.items() if v == "X"}
+
+            def _match_opt(oxd_):
+                # 지문 판정에서 나온 집합과 일치하는 보기 라벨(없으면 None)
+                if typ == "combo":
+                    tl = {k for k, v in oxd_.items() if v == ("X" if neg else "O")}
+                    if not tl:
+                        return None
+                    for k, o in enumerate(ops):
+                        oset = set(re.findall(r"[ㄱㄴㄷㄹㅁㅂ]", o.get("text") or ""))
+                        if oset == tl:
+                            return "①②③④⑤"[k]
+                    return None
+                tgt = {k: ("○" if v == "O" else "×") for k, v in oxd_.items()}
+                if not tgt:
+                    return None
                 for k, o in enumerate(ops):
-                    oset = set(re.findall(r"[ㄱㄴㄷㄹㅁㅂ]", o.get("text") or ""))
-                    if oset == tl and tl:
-                        hit3 = "①②③④⑤"[k]
-                        break
-                if hit3:
-                    print("COMBO-MATCH", n, sorted(tl), "->", hit3, flush=True)
+                    pairs = dict(re.findall(r"([ㄱㄴㄷㄹㅁㅂ])\s*\(([○×])\)", o.get("text") or ""))
+                    if pairs and pairs == tgt:
+                        return "①②③④⑤"[k]
+                return None
+
+            hit3 = _match_opt(oxd)
+            if hit3:
+                print("COMBO-MATCH", n, oxd, "->", hit3, flush=True)
+            if not hit3:
+                # 간단 규칙: 보기 중 판정 집합과 가장 많이 일치하는 보기를 고른다(유일 최다일 때만 확정, 동률이면 강제질문)
+                if typ == "combo":
+                    tl = {k for k, v in oxd.items() if v == ("X" if neg else "O")}
+                    _sc = []
+                    for k, o in enumerate(ops):
+                        oset = set(re.findall(r"[ㄱㄴㄷㄹㅁㅂ]", o.get("text") or ""))
+                        _sc.append((len(oset & tl), -abs(len(oset) - len(tl)), k))
+                    _sc.sort(reverse=True)
+                    if _sc and (len(_sc) == 1 or _sc[0][:2] != _sc[1][:2]):
+                        hit3 = "①②③④⑤"[_sc[0][2]]
+                        print("COMBO-OVERLAP", n, sorted(tl), "->", hit3, flush=True)
+                else:
+                    tgt = {k: ("○" if v == "O" else "×") for k, v in oxd.items()}
+                    _sc = []
+                    for k, o in enumerate(ops):
+                        pairs = dict(re.findall(r"([ㄱㄴㄷㄹㅁㅂ])\s*\(([○×])\)", o.get("text") or ""))
+                        _sc.append((sum(1 for kk, vv in tgt.items() if pairs.get(kk) == vv), k))
+                    _sc.sort(reverse=True)
+                    if _sc and (len(_sc) == 1 or _sc[0][0] != _sc[1][0]):
+                        hit3 = "①②③④⑤"[_sc[0][1]]
+                        print("COMBO-OVERLAP", n, oxd, "->", hit3, flush=True)
             if not hit3:
                 suf = " (이 문항은 '옳지 않은 것'을 고른다: 판정이 X인 지문의 조합이 정답)" if neg else ""
                 q3 = "(문항 발문: " + d.get("stem", "") + ") 지문 판정: " + str(oxd) + " / 보기: " + otxt + suf + " → 이 중 정답 보기 하나만 고르라. search 도구로 확인하고 첫 줄에 선택: <기호> 형식으로만 답하라."
