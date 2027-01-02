@@ -68,6 +68,14 @@
 - 하네스: `scripts/eval_tool_clean_1v.py`(+`EVAL_HALLU`, `EVAL_COLLS`)
 - 기타: `C:/Users/cpacs/scripts/{search_api.py, verify_search_patch.py, add_pyojun_chunk_to_v5.py}` (로컬 경로)
 
-## 7) A/B (진행 중)
+## 7) A/B 결과: `pyojun_panrye` 컬렉션 추가 — **효과 0 (미채택)**
 
-`pyojun_panrye` 컬렉션 전체를 검색 대상에 추가하는 안: 글리머 로그 유니크 쿼리 120 표본을 `textbooks_v5` vs `textbooks_v5+pyojun_panrye`로 재생해 교재 히트 밀림·top1 뒤집힘 비교 → 결과는 이 문서에 추가 예정.
+글리머 1~51 로그의 유니크 검색 쿼리 120개 표본을 `textbooks_v5`만 vs `textbooks_v5+pyojun_panrye` 두 조건으로 재생 (`logs/_ab_pyojun_replay.json`):
+
+| 지표 | v5 only | v5 + pyojun_panrye |
+|---|---|---|
+| top-4 교재 히트 | 480 | 480 |
+| **pyojun 히트 (top-4 내)** | — | **0 / 120쿼리** |
+| top1이 pyojun으로 바뀐 쿼리 | — | 0 |
+
+→ **컬렉션을 통째로 추가해도 top-4에 판례가 한 번도 못 들어옴**(컬렉션별 rerank 후 전역 정렬에서 교재 히트에 밀림). 교재 히트 밀림 피해도 없지만 이득도 0 → 채택하지 않고, ②의 "청크 이관" 방식(문3 99다19384 → v5)만 유지한다.
