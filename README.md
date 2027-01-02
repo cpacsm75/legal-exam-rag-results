@@ -58,15 +58,24 @@
 
 ### 5) 외부 벤치마크 비교 — 제15회 민법 38문항 (참고)
 
-같은 38문항 범위에서 공개 벤치마크(40개 모델, 도구 없음 · 시간 제한 없음)의 성적:
+같은 38문항 범위에서 공개 벤치마크(40개 모델, 도구 없음 · 시간 제한 없음)의 성적과 비교:
 
-| 모델 | 민법 38문항 |
-|---|---|
-| Claude Fable 5 (max·high) · Claude Fable 5.1 (max) · Claude Opus 5 (high·max) · Gemini 3.8 Flash (low) | 36/38 |
-| Gemini 3.1 Pro Preview (high) | 33/38 |
-| GPT-6 Astra (high) | 31/38 |
-| **이 저장소(도구 사용)** | **35/38** |
-| 외부 40개 모델 중앙값 | 31/38 |
+| 계열 | 모델 (추론) | 총점/150 | 민사법/70 | 민법 38 |
+|---|---|---|---|---|
+| Claude | Fable 5 (max) | 145 | 67 | 36 |
+| Claude | Fable 5.1 (max) | 145 | 67 | 35 |
+| Claude | Opus 5 (max) | 143 | 67 | 36 |
+| Claude | Fable 5 (high) | 142 | 67 | 36 |
+| Claude | Opus 5 (high) | 140 | 67 | 36 |
+| Gemini | 3.1 Pro Preview (high) | 135 | 62 | 33 |
+| Gemini | 3.8 Flash (low) | 134 | 66 | 36 |
+| GPT | GPT-6 Astra (high) | 137 | 62 | 31 |
+| GPT | GPT-6 Astra (max) | 137 | 61 | 33 |
+| **우리** | **e8bq4 + KURE-Reranker-base (도구 사용·1표)** | — | — | **35** |
+| **우리** | e8bq4 + Qwen3-Reranker-4B | — | — | 34 |
+| — | 외부 40개 모델 중앙값 | 123 | 58.5 | 31 |
+
+전체 40개 모델·조건의 총점·과목별·문항별 상세는 [FRONTIER_COMPARE_TABLE.md](./FRONTIER_COMPARE_TABLE.md) 에 있습니다.
 
 > 외부 벤치마크는 **도구 없이 · 시간 제한 없이** 문항당 한 번에 응답한 결과이고,
 > 이 저장소는 **검색·법령 도구를 쓰는 대신 문항당 1.3분** 제한 안에서 푼 결과입니다.
@@ -125,6 +134,7 @@
 | [BENCH_RERANKER_PROFILES.md](./BENCH_RERANKER_PROFILES.md) | 리랭커별 설정 프로파일 (점수 스케일·임계값) |
 | [FRONTIER_WRONG_ANALYSIS.md](./FRONTIER_WRONG_ANALYSIS.md) | 상위권 모델 대비 문항별 오답 분석표 |
 | [FRONTIER_XLSX_COMPARE_20270102.md](./FRONTIER_XLSX_COMPARE_20270102.md) | 외부 벤치마크 요약 |
+| [FRONTIER_COMPARE_TABLE.md](./FRONTIER_COMPARE_TABLE.md) | 프론티어 모델(Claude·Gemini·GPT Astra) 비교표 — 총점·과목별·민법38 |
 | [DAYLOG_20270102.md](./DAYLOG_20270102.md) | 2027-01-02 작업 상세 경과 |
 | [SUMMARY_20270102_제15회_민법38.md](./SUMMARY_20270102_제15회_민법38.md) | 결과 요약 |
 
