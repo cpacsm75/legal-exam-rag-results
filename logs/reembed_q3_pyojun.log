@@ -1,0 +1,7 @@
+model qwen3-embedding:4b dim 2560
+created pyojun_panrye_q3 True
+256 chunks, 33s, 7.8/s
+512 chunks, 61s, 8.3/s
+768 chunks, 88s, 8.8/s
+1024 chunks, 116s, 8.8/s
+DONE pyojun_panrye_q3 1093 chunks 127s

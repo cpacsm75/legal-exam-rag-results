@@ -78,10 +78,11 @@ def search(q, k=4):
             if not pid:
                 outs.append(crumb + " :: " + (h.get("text") or "")[:1500])
                 continue
-            ch = _chunks("textbooks_v5", pid, 4)
+            _col = h.get("collection") or "textbooks_v5"
+            ch = _chunks(_col, pid, 4)
             hit = next(((o, t, pl) for o, t, pl in ch if o == pid), None)
             if hit is None:
-                txt = _scroll("textbooks_v5", pid)
+                txt = _scroll(_col, pid)
             else:
                 picked = [(hit[0], hit[1])]
                 used = len(hit[1])
@@ -126,8 +127,10 @@ def law_search(q):
 
 
 def chat(msgs, tc="auto"):
-    body = {"model": M, "messages": msgs, "temperature": 0, "max_tokens": int(os.environ.get("EVAL_MAXTOK", "1400")),
-            "tools": TOOL + LAW, "tool_choice": tc}
+    body = {"model": M, "messages": msgs, "temperature": 0, "max_tokens": int(os.environ.get("EVAL_MAXTOK", "1400"))}
+    if os.environ.get("EVAL_NORAG") != "1":
+        body["tools"] = TOOL + LAW
+        body["tool_choice"] = tc
     if os.environ.get("EVAL_REASONING"):
         body["reasoning_effort"] = os.environ["EVAL_REASONING"]
     elif os.environ.get("EVAL_NOREASON") == "1":
@@ -151,6 +154,8 @@ def ask_stmt(stmt, stem="", lawtxt=None):
     _lt = LAWFORCE.get("txt") if lawtxt is None else lawtxt
     if _lt:
         q = q + chr(10)*2 + "[법제처 조문조회 결과]" + chr(10) + _lt[:1500]
+    if os.environ.get("EVAL_NORAG") == "1":
+        q = q + chr(10)*2 + "(도구 사용 불가 — 검색 없이 네 지식만으로 판정하라.)"
     msgs = [{"role": "system", "content": SYS}, {"role": "user", "content": q}]
     _ctx_parts: list[str] = []
 
@@ -334,7 +339,7 @@ def main():
             lab2 = st.get("label", "?")
             text = (st.get("text") or "").strip()
             lt = ""
-            if LAWRE.search(text):
+            if LAWRE.search(text) and os.environ.get("EVAL_NORAG") != "1":
                 try:
                     lt = law_search(text[:140])
                 except Exception:

@@ -1,0 +1,8 @@
+model qwen3-embedding:4b-q8_0 dim 2560
+created textbooks_v5_e4bq8_pyojun True
+32 chunks, 3s, 10.2/s
+256 chunks, 28s, 9.3/s
+512 chunks, 56s, 9.2/s
+768 chunks, 81s, 9.4/s
+1024 chunks, 109s, 9.4/s
+DONE textbooks_v5_e4bq8_pyojun 1093 chunks 120s
