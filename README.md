@@ -1,6 +1,6 @@
 # 변호사시험(제12회) 민사법 선택형 — RAG 판정 하네스 결과
 
-> **2027-01-02 제15회 민법 38문항 실측: 35/38 (92.1%)** — qwen3-embedding:8b-q4_K_M + KURE-Reranker-base. 요약 → [SUMMARY_20270102_제15회_민법38.md](./SUMMARY_20270102_제15회_민법38.md)
+> **2027-01-02 제15회 민법 38문항 실측: 35/38 (92.1%)** — qwen3-embedding:8b-q4_K_M + KURE-Reranker-base / **제12회 36문항 36/36 (100%)**. 요약 → [SUMMARY_20270102_제15회_민법38.md](./SUMMARY_20270102_제15회_민법38.md) · 경과 → [DAYLOG_20270102.md](./DAYLOG_20270102.md)
 > 설계·임베딩·상위권 오답분석: [SEARCH_ENGINE_DESIGN.md](./SEARCH_ENGINE_DESIGN.md) · [RAG_EMBEDDING_METHODS.md](./RAG_EMBEDDING_METHODS.md) · [FRONTIER_WRONG_ANALYSIS.md](./FRONTIER_WRONG_ANALYSIS.md)
 
 로컬 Mistral 5 (basalt) + 교재 하이브리드 검색(8030, KURE-v3 임베딩/리랭커) + 법제처 MCP 조문조회로 제12회 변호사시험 민사법 선택형을 풀고 문항 단위로 채점한 결과.

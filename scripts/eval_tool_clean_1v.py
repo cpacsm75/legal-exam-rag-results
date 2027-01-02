@@ -28,7 +28,7 @@ KLM = "https://www.law.go.kr/lawmcp"
 
 def _search_raw(q, k=4):
     r = urllib.request.Request(os.environ.get("SEARCH_URL", "http://127.0.0.1:8031/search"),
-        data=json.dumps({"query": q, "top_k": k, "collections": [c.strip() for c in os.environ.get("EVAL_COLLS", "textbooks_v5").split(",") if c.strip()], "graph": False,
+        data=json.dumps({"query": q, "top_k": k, "collections": [c.strip() for c in os.environ.get("EVAL_COLLS", "textbooks_v5").split(",") if c.strip()], "graph": os.environ.get("EVAL_GRAPH") == "1",
                          "expand": False, "llm_rerank": False}).encode(),
         headers={"Content-Type": "application/json"}, method="POST")
     return json.loads(OP.open(r, timeout=120).read()).get("hits", [])
