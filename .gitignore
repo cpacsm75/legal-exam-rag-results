@@ -10,3 +10,4 @@ embeddings/
 corpus/
 qdrant_data/
 snapshots/
+data/_exam_*.json
