@@ -1,2 +1,12 @@
 __pycache__/
 *.pyc
+
+# 임베딩 데이터/코퍼스 (비공개)
+*.npy
+*.npz
+*.parquet
+vectors/
+embeddings/
+corpus/
+qdrant_data/
+snapshots/
